@@ -16,6 +16,8 @@
     "ACCESS_AUD": "<access-application-aud-tag>",
     "ALLOWED_REDIRECT_HOSTS": "claude.ai,claude.com"
   },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
   // ICLOUD_APP_PASSWORD is a secret: npx wrangler secret put ICLOUD_APP_PASSWORD
+  // Deploys fail if it is missing.
+  "secrets": { "required": ["ICLOUD_APP_PASSWORD"] }
 }

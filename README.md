@@ -54,6 +54,7 @@ Claude ──OAuth (DCR/CIMD, PKCE)──▶ Worker /authorize ◀── Cloudfl
 - `src/consent.ts`: the consent page
 - `src/imap-client.ts`: per-call IMAP session over `cloudflare:sockets`
 - `src/worker.ts`: wires OAuth, Access and MCP together
+- `scripts/render-config.mjs` and `.github/workflows/ci.yml`: test, then deploy from `main`
 - `test/`: 68 tests against synthetic fixtures (no real mail)
 
 ## Develop

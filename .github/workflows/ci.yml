@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Render config with dummy values and bundle
+        env:
+          WORKER_HOSTNAME: mail-mcp.example.com
+          KV_NAMESPACE_ID: 00000000000000000000000000000000
+          ICLOUD_USER: someone@icloud.com
+          OWNER_EMAIL: someone@example.com
+          ACCESS_TEAM_DOMAIN: https://example.cloudflareaccess.com
+          ACCESS_AUD: "0000000000000000000000000000000000000000000000000000000000000000"
+        run: |
+          node scripts/render-config.mjs
+          npx wrangler deploy --dry-run --outdir dist
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+
+      - name: Render config
+        env:
+          WORKER_HOSTNAME: ${{ secrets.WORKER_HOSTNAME }}
+          KV_NAMESPACE_ID: ${{ secrets.KV_NAMESPACE_ID }}
+          ICLOUD_USER: ${{ secrets.ICLOUD_USER }}
+          OWNER_EMAIL: ${{ secrets.OWNER_EMAIL }}
+          ACCESS_TEAM_DOMAIN: ${{ secrets.ACCESS_TEAM_DOMAIN }}
+          ACCESS_AUD: ${{ secrets.ACCESS_AUD }}
+        run: node scripts/render-config.mjs
+
+      # Wrangler prints bindings and vars, which would be public here, so keep
+      # its output in a file and show only the version line or error lines.
+      # Runs are serialized, but a queued or re-run job keeps its original
+      # commit: skip it when main has moved on. Checked right before
+      # deploying; a push landing in the seconds after can still race it.
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          tip=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/main | cut -f1)
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "::notice::main has moved past this commit; skipping deploy."
+            echo "SKIP_SMOKE=1" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          log="$RUNNER_TEMP/deploy.log"
+          if npx wrangler deploy > "$log" 2>&1; then
+            grep -E "Current Version ID" "$log" || echo "Deployed."
+          else
+            echo "::error::wrangler deploy failed. Error lines follow; run it locally for full output."
+            grep -E "✘|\[ERROR\]" "$log" | head -20 || true
+            exit 1
+          fi
+          rm -f "$log"
+
+      - name: Smoke test
+        if: env.SKIP_SMOKE != '1'
+        env:
+          HOST: ${{ secrets.WORKER_HOSTNAME }}
+          ACCESS_TEAM_DOMAIN: ${{ secrets.ACCESS_TEAM_DOMAIN }}
+        run: |
+          fail=0
+          check() { # name, expected status, curl args...
+            local name=$1 want=$2; shift 2
+            local got
+            got=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$@") || got=000
+            if [ "$got" = "$want" ]; then echo "ok   $name ($got)"; else echo "FAIL $name: got $got, want $want"; fail=1; fi
+          }
+          check "protected-resource metadata" 200 "https://$HOST/.well-known/oauth-protected-resource/mcp"
+          check "unauthenticated /mcp is refused" 401 -X POST "https://$HOST/mcp"
+          location=$(curl -s -o /dev/null -w '%{redirect_url}' --max-time 20 "https://$HOST/authorize") || location=
+          case "$location" in
+            "$ACCESS_TEAM_DOMAIN"/*) echo "ok   /authorize redirects to your Access team domain" ;;
+            *) echo "FAIL /authorize does not redirect to your Access team domain"; fail=1 ;;
+          esac
+          exit $fail

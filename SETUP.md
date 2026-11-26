@@ -86,6 +86,45 @@ login, and `https://<host>/` should not ask for one.
 
 Ask Claude to "list my iCloud Mail folders" to confirm.
 
+## Deploy from GitHub Actions
+
+`.github/workflows/ci.yml` tests every push and pull request. A push to `main`
+then deploys through the `production` environment, which waits for your
+approval in the Actions tab. Pull requests, including ones from forks, never
+reach the deploy job or its secrets.
+
+CI deploys code only. Its config has no `routes`, so the Custom Domain you
+made with the first local deploy stays as it is, and the token needs no zone
+access. Wrangler's output stays out of the public log; you see the version ID
+or the error lines. After deploying, CI checks that the metadata endpoint
+answers, `/mcp` refuses a request without a token, and `/authorize`
+redirects to your Access team domain. A queued or re-run deploy skips itself
+if `main` has moved on.
+
+Create the environment first, so its protection exists before any secret
+does: repo **Settings > Environments > New environment** `production`, add
+yourself under **Required reviewers**, and set **Deployment branches** to
+`main` only. Without those, a first run would create it unprotected.
+
+Set these as **environment secrets** on `production`. Secrets, not
+variables, so GitHub masks them in logs:
+
+| Secret | Value |
+| --- | --- |
+| `CLOUDFLARE_API_TOKEN` | a token with **Account > Workers Scripts > Edit** on your account only |
+| `CLOUDFLARE_ACCOUNT_ID` | your Cloudflare account ID |
+| `WORKER_HOSTNAME` | your hostname, no `https://` |
+| `KV_NAMESPACE_ID` | from step 2 |
+| `ICLOUD_USER`, `OWNER_EMAIL`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` | as in step 4 |
+
+```sh
+gh secret set CLOUDFLARE_API_TOKEN --env production   # prompts; nothing echoed
+```
+
+`scripts/render-config.mjs` builds `wrangler.jsonc` from these and refuses
+missing or malformed values. To roll back, run `npx wrangler rollback` locally
+or pick an earlier version under the Worker's **Deployments** in the dashboard.
+
 ## Turning it off
 
 - Disconnect in claude.ai, and/or
