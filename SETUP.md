@@ -111,7 +111,7 @@ variables, so GitHub masks them in logs:
 
 | Secret | Value |
 | --- | --- |
-| `CLOUDFLARE_API_TOKEN` | a token with **Account > Workers Scripts > Edit** on your account only |
+| `CLOUDFLARE_API_TOKEN` | a token with **Workers: Editor**, scoped to the `icloud-mail-mcp` Worker only (not the legacy Workers Scripts permission). Editor can deploy an existing Worker but not create or delete one, so make the first deploy locally |
 | `CLOUDFLARE_ACCOUNT_ID` | your Cloudflare account ID |
 | `WORKER_HOSTNAME` | your hostname, no `https://` |
 | `KV_NAMESPACE_ID` | from step 2 |
