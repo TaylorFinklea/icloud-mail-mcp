@@ -28,7 +28,7 @@ jobs:
       - name: Render config with dummy values and bundle
         env:
           WORKER_HOSTNAME: mail-mcp.example.com
-          KV_NAMESPACE_ID: 00000000000000000000000000000000
+          KV_NAMESPACE_ID: "00000000000000000000000000000000"
           ICLOUD_USER: someone@icloud.com
           OWNER_EMAIL: someone@example.com
           ACCESS_TEAM_DOMAIN: https://example.cloudflareaccess.com
