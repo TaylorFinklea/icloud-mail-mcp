@@ -1,0 +1,42 @@
+name: Engineering Standards
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  standards:
+    name: Engineering Standards (advisory)
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    timeout-minutes: 8
+    steps:
+      - name: Check out PR head
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Run Engineering Standards
+        id: standards
+        if: steps.checkout.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: TaylorFinklea/engineering-standards@0ff551f8f9b33d70a2b3be439cb0ffcea19aee83 # v0.1.1
+
+      - name: Report incomplete checks
+        if: ${{ !cancelled() && (steps.checkout.outcome != 'success' || steps.standards.outcome != 'success') }}
+        run: |
+          echo "::warning::Engineering Standards did not complete; its advisory results are incomplete."
+          {
+            echo "## Standards · INCOMPLETE"
+            echo
+            echo "## Workflow Security · INCOMPLETE"
+            echo
+            echo "The checkout or the standards action did not finish successfully. This check is advisory and does not block the pull request."
+          } >> "$GITHUB_STEP_SUMMARY"
